@@ -1,0 +1,46 @@
+#include "pch.h"
+#include "version_proxy.h"
+#include "detours/detours.h"
+#include <string>
+#include <mutex>
+
+static decltype(&GetCommandLineW) Original_GetCommandLineW = GetCommandLineW;
+static std::wstring g_ModifiedCmdLine;
+static std::once_flag g_CmdLineInitFlag;
+
+extern "C" __declspec(dllexport) void __stdcall Textractor_CDP_Bridge(const char* utf8_text) {
+    OutputDebugStringA("[Bridge] Text received: ");
+    if (utf8_text) OutputDebugStringA(utf8_text);
+    OutputDebugStringA("\n");
+}
+
+LPWSTR WINAPI Hooked_GetCommandLineW() {
+    std::call_once(g_CmdLineInitFlag, []() {
+        std::wstring orig = Original_GetCommandLineW();
+        if (orig.find(L"--remote-debugging-port=") == std::wstring::npos && orig.find(L"--type") == std::wstring::npos) {
+            g_ModifiedCmdLine = orig + L" --remote-debugging-port=8964 --remote-allow-origins=*";
+            OutputDebugStringA("[Proxy] Injected DevTools port into command line\n");
+        } else {
+            g_ModifiedCmdLine = orig;
+        }
+    });
+    return g_ModifiedCmdLine.data();
+}
+
+bool InitializeProxy() {
+    DetourRestoreAfterWith();
+    DetourTransactionBegin();
+    DetourUpdateThread(GetCurrentThread());
+    if (DetourAttach(&(PVOID&)Original_GetCommandLineW, Hooked_GetCommandLineW) != NO_ERROR) {
+        DetourTransactionAbort();
+        return false;
+    }
+    return DetourTransactionCommit() == NO_ERROR;
+}
+
+void ShutdownProxy() {
+    DetourTransactionBegin();
+    DetourUpdateThread(GetCurrentThread());
+    DetourDetach(&(PVOID&)Original_GetCommandLineW, Hooked_GetCommandLineW);
+    DetourTransactionCommit();
+}

@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="V8Hook_nwjs/V8Hook_nwjs.vcxproj" Id="e34193c2-b7dc-407d-a72d-427c68b0e8a2" />
+</Solution>
