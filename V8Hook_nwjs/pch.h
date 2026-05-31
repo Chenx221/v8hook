@@ -9,5 +9,6 @@
 
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "Ws2_32.lib")
 
 #endif //PCH_H

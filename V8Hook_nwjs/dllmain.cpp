@@ -23,10 +23,12 @@
 #pragma comment(linker, "/export:VerQueryValueW=C:\\Windows\\System32\\version.VerQueryValueW,@17")
 
 static CDPClient* g_CDPClient = nullptr;
+HINSTANCE g_hInst = NULL;
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
     switch (ul_reason_for_call) {
     case DLL_PROCESS_ATTACH: {
+        g_hInst = hModule;
         DisableThreadLibraryCalls(hModule);
 
         LPWSTR lpCmd = GetCommandLineW();
@@ -39,7 +41,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         }
         else {
             InitializeProxy();
-            OutputDebugStringA("[Sub-Process] Hook installed, skipping CDP client\n");
+            //OutputDebugStringA("[Sub-Process] Hook installed, skipping CDP client\n");
         }
         break;
     }

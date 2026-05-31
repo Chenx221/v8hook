@@ -7,6 +7,8 @@
 
 #pragma comment(lib, "winhttp.lib")
 
+extern HINSTANCE g_hInst;
+
 using json = nlohmann::json;
 
 CDPClient::CDPClient() {
@@ -74,10 +76,45 @@ std::string CDPClient::FetchWebSocketURL() {
 
     try {
         auto j = json::parse(response);
-        if (j.is_array() && j.size() > 0 && j[0].contains("webSocketDebuggerUrl")) {
+        if (!j.is_array()) return "";
+
+        std::string bestWsUrl;
+        int bestPriority = 0;
+
+        for (const auto& item : j) {
+            if (!item.contains("webSocketDebuggerUrl")) continue;
+            std::string wsUrl = item["webSocketDebuggerUrl"];
+            std::string type = item.value("type", "");
+            std::string url = item.value("url", "");
+            std::string title = item.value("title", "");
+
+            int priority = 0;
+            if (type == "page") {
+                priority = 2;
+            }
+            else if (type == "background_page" || url.find("background_page") != std::string::npos) {
+                priority = -1;
+            }
+            else {
+                priority = 1;
+            }
+            if (priority > bestPriority) {
+                bestPriority = priority;
+                bestWsUrl = wsUrl;
+            }
+        }
+
+        if (!bestWsUrl.empty()) {
+            OutputDebugStringA(("[CDP] Selected page WebSocket URL: " + bestWsUrl + "\n").c_str());
+            return bestWsUrl;
+        }
+
+        if (j.size() > 0 && j[0].contains("webSocketDebuggerUrl")) {
             return j[0]["webSocketDebuggerUrl"].get<std::string>();
         }
-    } catch (...) {}
+
+    }
+    catch (...) {}
 
     return "";
 }
@@ -85,27 +122,60 @@ std::string CDPClient::FetchWebSocketURL() {
 void CDPClient::ProcessMessage(const std::string& message) {
     try {
         auto j = json::parse(message);
-        if (j.contains("method") && j["method"] == "Runtime.bindingCalled") {
+
+        if (j.contains("error")) {
+            std::string errMsg = "[CDP Error] Code: " + std::to_string(j["error"].value("code", 0))
+                + ", Msg: " + j["error"].value("message", "") + "\n";
+            OutputDebugStringA(errMsg.c_str());
+            return;
+        }
+
+        if (j.contains("id")) {
+            int id = j["id"].get<int>();
+            std::string successLog = "[CDP Response] Command id " + std::to_string(id) + " executed successfully.\n";
+            OutputDebugStringA(successLog.c_str());
+
+            if (id == 5 && j.contains("result") && j["result"].contains("exceptionDetails")) {
+                std::string jsErr = j["result"]["exceptionDetails"]["exception"].value("description", "Unknown JS Error");
+                OutputDebugStringA(("[CDP JS Error] " + jsErr + "\n").c_str());
+            }
+            return;
+        }
+
+        if (j.value("method", "") == "Runtime.bindingCalled") {
             auto& params = j["params"];
             if (params["name"] == "sendToTextractor") {
-                std::string payload = params["payload"].get<std::string>();
-                Textractor_CDP_Bridge(payload.c_str());
+                std::string payload = params["payload"];
+
+                try
+                {
+                    auto data = json::parse(payload);
+                    std::string text =
+                        data.value("text", "");
+                    int type =
+                        data.value("type", 0);
+                    hookme(text.c_str(), type);
+                }
+                catch (...)
+                {
+                    hookme(payload.c_str(), 0);
+                }
             }
         }
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e) {
         OutputDebugStringA(("[CDP] JSON parse error: " + std::string(e.what()) + "\n").c_str());
     }
 }
 
 std::string LoadJSFromResource(int resourceId) {
-    HMODULE hModule = GetModuleHandle(nullptr);
-    HRSRC hRes = FindResource(hModule, MAKEINTRESOURCE(resourceId), L"JS");
+    HRSRC hRes = FindResource(g_hInst, MAKEINTRESOURCE(resourceId), L"JS");
     if (!hRes) return "";
 
-    HGLOBAL hData = LoadResource(hModule, hRes);
+    HGLOBAL hData = LoadResource(g_hInst, hRes);
     if (!hData) return "";
 
-    DWORD size = SizeofResource(hModule, hRes);
+    DWORD size = SizeofResource(g_hInst, hRes);
     const char* data = static_cast<const char*>(LockResource(hData));
 
     return std::string(data, size);
@@ -140,7 +210,10 @@ void CDPClient::WorkerThread() {
     m_webSocket.start();
     Sleep(500);
 
-    if (!m_running) return;
+    if (!m_running) {
+		OutputDebugStringA("[CDP] Stopped before initialization\n");
+        return;
+    }
 
     json enableCmd = { {"id", 1}, {"method", "Runtime.enable"} };
     m_webSocket.send(enableCmd.dump());
@@ -154,22 +227,34 @@ void CDPClient::WorkerThread() {
     };
     m_webSocket.send(bindCmd.dump());
 
-    std::string js_code = LoadJSFromResource(IDR_JS1);
+    json enablePageCmd = { {"id", 3}, {"method", "Page.enable"} };
+    m_webSocket.send(enablePageCmd.dump());
+    Sleep(100);
 
+    std::string js_code = LoadJSFromResource(IDR_JS1);
     if (!js_code.empty()) {
+        json persistScriptCmd = {
+            {"id", 4},
+            {"method", "Page.addScriptToEvaluateOnNewDocument"},
+            {"params", {
+                {"source", js_code}
+            }}
+        };
+        m_webSocket.send(persistScriptCmd.dump());
+        OutputDebugStringA("[CDP] Persistent script registered on NewDocument\n");
+
         json evalCmd = {
-            {"id", 3},
+            {"id", 5},
             {"method", "Runtime.evaluate"},
             {"params", {
                 {"expression", js_code},
                 {"awaitPromise", false}
             }}
         };
-
         m_webSocket.send(evalCmd.dump());
-
-        OutputDebugStringA("[CDP] Bridge established\n");
-    }
+        OutputDebugStringA("[CDP] Initial script evaluated\n");
+    }else 
+		OutputDebugStringA("[CDP] Failed to load JS from resource\n");
 
     while (m_running) {
         Sleep(1000);
