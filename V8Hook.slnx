@@ -4,4 +4,5 @@
     <Platform Name="x86" />
   </Configurations>
   <Project Path="V8Hook_nwjs/V8Hook_nwjs.vcxproj" Id="e34193c2-b7dc-407d-a72d-427c68b0e8a2" />
+  <Project Path="V8Hook_electron/V8Hook_electron.vcxproj" Id="e34193c2-b7dc-407d-a72d-427c68b0e8a3" />
 </Solution>

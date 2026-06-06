@@ -1,0 +1,5 @@
+{
+  "name": "v8hook-electron",
+  "version-string": "0.1.0",
+  "dependencies": ["detours", "nlohmann-json", "ixwebsocket"]
+}

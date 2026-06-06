@@ -1,7 +1,7 @@
 #include "pch.h"
 #include <windows.h>
 #include "version_proxy.h"
-#include "cdp_client.h"
+#include "ws_server.h"
 
 #pragma comment(linker, "/export:GetFileVersionInfoA=C:\\Windows\\System32\\version.GetFileVersionInfoA,@1")
 #pragma comment(linker, "/export:GetFileVersionInfoByHandle=C:\\Windows\\System32\\version.GetFileVersionInfoByHandle,@2")
@@ -22,7 +22,7 @@
 #pragma comment(linker, "/export:VerQueryValueA=C:\\Windows\\System32\\version.VerQueryValueA,@16")
 #pragma comment(linker, "/export:VerQueryValueW=C:\\Windows\\System32\\version.VerQueryValueW,@17")
 
-static CDPClient* g_CDPClient = nullptr;
+static WsServer* g_WsServer = nullptr;
 HINSTANCE g_hInst = NULL;
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
@@ -33,24 +33,27 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 
         LPWSTR lpCmd = GetCommandLineW();
         if (lpCmd && wcsstr(lpCmd, L"--type") == nullptr) {
-            if (InitializeProxy()) {
-                OutputDebugStringA("[Main] Command line hook installed, starting CDP\n");
+            // 主进程：提取插件 + 注入命令行 + 启动 WS 服务端
+            std::wstring v8helperPath = ExtractPluginIfNeeded();
+            if (InitializeProxy(v8helperPath)) {
+                OutputDebugStringA("[Main] Command line hook installed, starting WebSocket server\n");
             }
-            g_CDPClient = new CDPClient();
-            g_CDPClient->Start();
+            g_WsServer = new WsServer(8960);
+            g_WsServer->Start();
         }
         else {
-            InitializeProxy();
-            //OutputDebugStringA("[Sub-Process] Hook installed, skipping CDP client\n");
+            // 子进程：只安装 hook（转发 version.dll 导出）
+            InitializeProxy(L"");
+            OutputDebugStringA("[Sub-Process] Hook installed\n");
         }
         break;
     }
 
     case DLL_PROCESS_DETACH: {
-        if (g_CDPClient) {
-            g_CDPClient->Stop();
-            delete g_CDPClient;
-            g_CDPClient = nullptr;
+        if (g_WsServer) {
+            g_WsServer->Stop();
+            delete g_WsServer;
+            g_WsServer = nullptr;
         }
         ShutdownProxy();
         break;
