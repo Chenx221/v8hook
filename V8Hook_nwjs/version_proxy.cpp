@@ -10,9 +10,11 @@ static decltype(&GetCommandLineW) Original_GetCommandLineW = GetCommandLineW;
 static std::wstring g_ModifiedCmdLine;
 static std::once_flag g_CmdLineInitFlag;
 
+// H-code: HSN65001#-1C:-24@0:version.dll:hookme
 // type define:
 // 0: unknown/default
 // 1: RPG Maker MZ (command101 Show Text)
+// 2: Tyrano (tyrano.plugin.kag.tag.text.showMessage)
 extern "C" __declspec(dllexport) void __stdcall hookme(const char* utf8_text, int type) {
     OutputDebugStringA("[Bridge] Text received: ");
     if (utf8_text) OutputDebugStringA(utf8_text);
