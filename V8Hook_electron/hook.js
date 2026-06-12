@@ -16,6 +16,7 @@
         safeLog('Bridge already active on this window.');
         return;
     }
+    window.__textractorBridgeInstalled = true;
 
     function sendToTextractorBridge(text, type) {
         try {
@@ -73,17 +74,54 @@
                             var texts = $gameMessage._texts;
                             if (Array.isArray(texts) && texts.length > 0) {
                                 var fullText = texts.join('\n');
-                                if ($gameMessage._speakerName != 'undefined' && $gameMessage._speakerName.trim().length > 0) {
-                                    fullText = "[" + $gameMessage._speakerName.trim() + "] " + fullText;
+                                if ($gameMessage && typeof $gameMessage._speakerName === 'string' && $gameMessage._speakerName.trim().length > 0) {
+                                    if ($gameMessage._speakerName !== 'undefined') {
+                                        fullText = "[" + $gameMessage._speakerName.trim() + "] " + fullText;
+                                    }
                                 }
-                                if (typeof $gameVariables !== 'undefined' && $gameVariables && $gameVariables._data) {
-                                    fullText = fullText.replace(/\\[vV]\[(\d+)\]/g, function (match, varId) {
-                                        var id = parseInt(varId, 10);
-                                        var val = $gameVariables._data[id];
-                                        return (val !== undefined && val !== null) ? val : 0;
-                                    });
+
+                                let lastText = "";
+                                let loopCount = 0;
+                                const maxLoops = 5;
+
+                                while (fullText !== lastText && loopCount < maxLoops) {
+                                    lastText = fullText;
+                                    loopCount++;
+
+                                    if (typeof $dataI18nTexts !== 'undefined' && $dataI18nTexts &&
+                                        typeof ConfigManager !== 'undefined' && ConfigManager &&
+                                        typeof ConfigManager.language === 'function') {
+                                        
+                                        var currentLang = ConfigManager.language();
+                                        fullText = fullText.replace(/\\I18N\[(\d+)\]/gi, function (match, i18nId) {
+                                            var obj = $dataI18nTexts[parseInt(i18nId, 10)];
+                                            return (obj && typeof obj[currentLang] === 'string') ? obj[currentLang] : match;
+                                        });
+                                    }
+
+                                    if (typeof $gameActors !== 'undefined' && $gameActors) {
+                                        fullText = fullText.replace(/\\[nN]\[(\d+)\]/g, function (match, actorId) {
+                                            var id = parseInt(actorId, 10);
+                                            var actor = $gameActors.actor(id);
+                                            if (actor) {
+                                                var nameStr = (typeof actor.name === 'function') ? actor.name() : actor._name;
+                                                return (typeof nameStr === 'string') ? nameStr : match;
+                                            }
+                                            return match;
+                                        });
+                                    }
+
+                                    if (typeof $gameVariables !== 'undefined' && $gameVariables) {
+                                        fullText = fullText.replace(/\\[vV]\[(\d+)\]/g, function (match, varId) {
+                                            var id = parseInt(varId, 10);
+                                            var val = $gameVariables.value(id); 
+                                            return (val !== undefined && val !== null) ? val : 0;
+                                        });
+                                    }
                                 }
+
                                 fullText = fullText.replace(/\\[cC]\[\d+\]|\\\.|\\SE\[[^\]]*\]|\\[!\^\|<>]/g, '');
+                                fullText = fullText.replace(/\\\\n/g, '\n').replace(/\\n/g, '\n');
                                 if (fullText.trim().length > 0) {
                                     sendToTextractorBridge(fullText, 0x1);
                                 }
@@ -95,7 +133,6 @@
                     return result;
                 };
 
-                window.__textractorBridgeInstalled = true;
                 safeLog('Bridge for RPG Maker installed successfully!');
                 clearInterval(checkInterval);
                 return;
@@ -200,7 +237,6 @@
                     safeLog('Glink hook installed with debounced collection.');
                 }
 
-                window.__textractorBridgeInstalled = true;
                 safeLog('Bridge for TyranoScript (Smart Look-ahead + Glink) installed successfully!');
                 clearInterval(checkInterval);
                 return;
