@@ -157,7 +157,7 @@
                         var textVal = pm.val !== undefined ? String(pm.val) : String(message_str);
 
                         if (needCombine) {
-                            text_sentence += textVal;
+                            text_sentence += "\n" + textVal;
                         } else {
                             text_sentence = textVal;
                         }

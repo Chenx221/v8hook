@@ -88,6 +88,12 @@ std::string CDPClient::FetchWebSocketURL() {
             std::string url = item.value("url", "");
             std::string title = item.value("title", "");
 
+            if (url.find("devtools://") == 0 ||
+                title.find("DevTools") != std::string::npos ||
+                title.find("Developer Tools") != std::string::npos) {
+                continue;
+            }
+
             int priority = 0;
             if (type == "page") {
                 priority = 2;
@@ -98,6 +104,7 @@ std::string CDPClient::FetchWebSocketURL() {
             else {
                 priority = 1;
             }
+
             if (priority > bestPriority) {
                 bestPriority = priority;
                 bestWsUrl = wsUrl;
@@ -231,7 +238,34 @@ void CDPClient::WorkerThread() {
     m_webSocket.send(enablePageCmd.dump());
     Sleep(100);
 
-    std::string js_code = LoadJSFromResource(IDR_JS1);
+    // 尝试从 DLL 同目录加载 inject.js，不存在则回退到内嵌资源
+    std::string js_code;
+    wchar_t dllPath[MAX_PATH];
+    if (GetModuleFileNameW(g_hInst, dllPath, MAX_PATH)) {
+        std::wstring dir(dllPath);
+        auto pos = dir.find_last_of(L"\\/");
+        if (pos != std::wstring::npos) {
+            dir = dir.substr(0, pos + 1) + L"inject.js";
+            FILE* f = nullptr;
+            if (_wfopen_s(&f, dir.c_str(), L"rb") == 0 && f) {
+                fseek(f, 0, SEEK_END);
+                long len = ftell(f);
+                fseek(f, 0, SEEK_SET);
+                if (len > 0) {
+                    js_code.resize(len);
+                    fread(&js_code[0], 1, len, f);
+                }
+                fclose(f);
+                OutputDebugStringA("[CDP] Loaded external inject.js\n");
+            }
+        }
+    }
+    if (js_code.empty()) {
+        js_code = LoadJSFromResource(IDR_JS1);
+        if (!js_code.empty())
+            OutputDebugStringA("[CDP] Loaded embedded JS from resource\n");
+    }
+
     if (!js_code.empty()) {
         json persistScriptCmd = {
             {"id", 4},

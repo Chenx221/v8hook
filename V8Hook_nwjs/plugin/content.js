@@ -256,6 +256,67 @@ const hookCode = `
             }
         }
 
+        // ==================== 3. Visual Novel Maker (VNM) ====================
+        if (typeof gs !== 'undefined' && gs.Component_TextRenderer && gs.Component_TextRenderer.prototype) {
+            if (!gs.Component_TextRenderer.prototype._textractorHooked) {
+                gs.Component_TextRenderer.prototype._textractorHooked = true;
+
+                var _origCalculateLines = gs.Component_TextRenderer.prototype.calculateLines;
+                gs.Component_TextRenderer.prototype.calculateLines = function(message, wordWrap, firstLineWidth) {
+                    try {
+                        if (message && typeof message === 'string' && message.trim().length > 0) {
+                            var self = this;
+                            
+                            var processedText = message.replace(/\\{([A-Za-z]+):([^\\{\\}]+)\\}/gm, function(match, code, value) {
+                                switch (code) {
+                                    case "GN": case "GT": case "GS": case "GL":
+                                    case "PN": case "PT": case "PS": case "PL":
+                                    case "LN": case "LT": case "LS": case "LL":
+                                    case "N":
+                                        try {
+                                            var tokenObj = self.createToken(code, value);
+                                            
+                                            if (typeof tokenObj === 'string' || typeof tokenObj === 'number') {
+                                                return String(tokenObj);
+                                            } 
+                                            if (tokenObj && Array.isArray(tokenObj)) {
+                                                return tokenObj.filter(function(item) { return typeof item === 'string'; }).join('');
+                                            }
+                                            if (tokenObj && typeof tokenObj === 'object' && tokenObj.code != null) {
+                                                return '';
+                                            }
+                                        } catch (err) {
+                                            safeError('Failed to parse variable token {' + code + ':' + value + '}', err);
+                                        }
+                                        return match;
+
+                                    case "SZ": case "Y": case "C": case "RT": case "M":
+                                        return ''; 
+
+                                    default:
+                                        return '';
+                                }
+                            });
+
+                            processedText = processedText.trim();
+
+                            if (processedText.length > 0) {
+                                sendToTextractorBridge(processedText, 0x3);
+                            }
+                        }
+                    } catch (e) {
+                        safeError('Error inside VNM calculateLines hook:', e);
+                    }
+
+                    return _origCalculateLines.apply(this, arguments);
+                };
+
+                safeLog('Bridge for Visual Novel Maker installed successfully!');
+                clearInterval(checkInterval);
+                return;
+            }
+        }
+
         if (checkCount > 240) {
             clearInterval(checkInterval);
             safeLog('Hook timeout. No supported game engine found on this target.');

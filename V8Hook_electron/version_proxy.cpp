@@ -15,6 +15,7 @@ static std::once_flag g_CmdLineInitFlag;
 // 0: unknown/default
 // 1: RPG Maker MZ (command101 Show Text)
 // 2: Tyrano (tyrano.plugin.kag.tag.text.showMessage)
+// 3: Visual Novel Maker (Component_TextRenderer.calculateLines)
 extern "C" __declspec(dllexport) void __stdcall hookme(const char* utf8_text, int type) {
     OutputDebugStringA("[Bridge] Text received: ");
     if (utf8_text) OutputDebugStringA(utf8_text);
