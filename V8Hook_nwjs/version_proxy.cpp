@@ -105,14 +105,7 @@ LPWSTR WINAPI Hooked_GetCommandLineW() {
         std::wstring orig = Original_GetCommandLineW();
         if (orig.find(L"--load-extension=") == std::wstring::npos) {
 
-            // 获取 v8helper 目录路径
-            wchar_t exePath[MAX_PATH];
-            GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-            std::wstring exeDir(exePath);
-            exeDir = exeDir.substr(0, exeDir.find_last_of(L"\\/") + 1);
-            std::wstring v8helperPath = exeDir + L"v8helper";
-
-            g_ModifiedCmdLine = orig + L" --load-extension=\"" + v8helperPath + L"\"";
+            g_ModifiedCmdLine = orig + L" --load-extension=v8helper";
             OutputDebugStringA("[Proxy] Injected --load-extension into command line\n");
         } else {
             g_ModifiedCmdLine = orig;
