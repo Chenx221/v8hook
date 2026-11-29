@@ -38,24 +38,190 @@
     // ==================== 防抖收集选项文本 ====================
     let glinkTexts = [];
     let glinkDebounceTimer = null;
+    let glinkTextsType = 0x2;
 
     function flushGlinkTexts() {
         if (glinkTexts.length === 0) return;
         // 合并选项文本，用换行符分隔
         const combined = glinkTexts.join('\n');
-        sendToTextractorBridge(combined, 0x2);
+        sendToTextractorBridge(combined, glinkTextsType);
         glinkTexts = [];
         glinkDebounceTimer = null;
+        glinkTextsType = 0x2; // 复位
     }
 
-    function collectGlinkText(text) {
+    function collectGlinkText(text, type) {
         if (!text) return;
+        if (typeof type === 'number') glinkTextsType = type;
         glinkTexts.push(String(text).trim());
         if (glinkDebounceTimer !== null) {
             clearTimeout(glinkDebounceTimer);
         }
         glinkDebounceTimer = setTimeout(flushGlinkTexts, 150); // 150ms 防抖
     }
+
+    // ==================== 3. Electron + React VN ====================
+    const VN_TYPE = 4;
+
+    function _findReactFiber(el) {
+        if (!el) return null;
+        const keys = Object.keys(el);
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            if (k.indexOf('__reactFiber$') === 0 || k.indexOf('__reactInternalInstance$') === 0) {
+                return el[k];
+            }
+        }
+        return null;
+    }
+
+    const VN_OVERLAY_SEL = '.recollection-overlay, .log-backdrop, .gallery-panel, .gallery-viewer, .va-backdrop';
+
+    function _vnScanOne(el) {
+        const fiber = _findReactFiber(el);
+        if (!fiber) return null;
+        for (let f = fiber; f; f = f.return) {
+            for (let h = f.memoizedState; h; h = h.next) {
+                const v = h.memoizedState;
+                if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+                if (!Object.prototype.hasOwnProperty.call(v, 'textLine')) continue;
+                return {
+                    line: v.textLine || null,
+                    sceneId: (f.memoizedProps && f.memoizedProps.sceneId) || '',
+                    cursor: _vnCursor(f)
+                };
+            }
+        }
+        return null;
+    }
+
+    function _vnCursor(f) {
+        let i = 0;
+        for (let h = f.memoizedState; h; h = h.next, i++) {
+            if (i === 1 && typeof h.memoizedState === 'number') return h.memoizedState;
+        }
+        return -1;
+    }
+
+    function _readVNLine() {
+        const nodes = document.querySelectorAll('.text-box');
+        let best = null;
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            if (!el.isConnected || !el.offsetParent) continue;
+            if (el.closest(VN_OVERLAY_SEL)) continue;
+            const r = _vnScanOne(el);
+            if (r && (!best || r.cursor > best.cursor)) best = r;
+        }
+        if (best) return best;
+        return _vnScanOne(document.querySelector('.scene-player'));
+    }
+
+    function _readVNChoices() {
+        const els = document.querySelectorAll('.choices .choice-btn');
+        if (!els || els.length === 0) return '';
+        const out = [];
+        for (let i = 0; i < els.length; i++) {
+            const t = (els[i].textContent || '').replace(/\s+/g, ' ').trim();
+            if (t) out.push(t);
+        }
+        return out.join('\n');
+    }
+
+    const VN_TEXT_SURFACES = [
+        { name: 'proto2', sel: '.p2-line' },   // 触摸
+        { name: 'touch', sel: '.ta-line' },    // 另一套触摸
+        { name: 'day', sel: '.dl-line.now' }   // 聊天
+    ];
+    const VN_SURFACE_PROBE_SEL = '.p2-line, .ta-line, .dl-line';
+
+    function _surfaceCursor(el) {
+        const p = el.parentNode;
+        if (!p) return -1;
+        return Array.prototype.indexOf.call(p.children, el);
+    }
+
+    function _startVNTextHook() {
+        if (window.__textractorVNHookStarted) return;
+        window.__textractorVNHookStarted = true;
+
+        let lastLine = null;
+        let lastOut = '';
+        let lastChoiceKey = '';
+        const lastSurface = {};
+
+        function tick() {
+            try {
+                const r = _readVNLine();
+                if (r && r.line && typeof r.line.text === 'string' && r.line.text.length > 0) {
+                    if (r.line !== lastLine) {
+                        lastLine = r.line;
+                        let out = r.line.text;
+                        if (!r.line.isNarration && r.line.name) {
+                            out = r.line.name + '\n' + out;
+                        }
+                        if (out !== lastOut) {
+                            lastOut = out;
+                            sendToTextractorBridge(out, VN_TYPE);
+                        }
+                    }
+                }
+
+                for (let i = 0; i < VN_TEXT_SURFACES.length; i++) {
+                    const s = VN_TEXT_SURFACES[i];
+                    const el = document.querySelector(s.sel);
+                    if (!el) {
+                        lastSurface[s.name] = '';
+                        continue;
+                    }
+                    const t = (el.textContent || '').trim();
+                    if (!t) continue;
+                    const k = s.name + '|' + _surfaceCursor(el) + '|' + t;
+                    if (k === lastSurface[s.name]) continue;
+                    lastSurface[s.name] = k;
+                    sendToTextractorBridge(t, VN_TYPE);
+                }
+
+                const ck = _readVNChoices();
+                if (ck && ck !== lastChoiceKey) {
+                    collectGlinkText(ck, VN_TYPE);
+                }
+                lastChoiceKey = ck;
+            } catch (e) {
+                safeError('Error during VN textLine tick:', e);
+            }
+        }
+
+        tick();
+        window.__textractorVNTimer = setInterval(tick, 30);
+        safeLog('Bridge for Electron/React VN (fiber textLine) installed successfully!');
+    }
+
+
+    (function _probeVN() {
+        let tries = 0;
+        const timer = setInterval(function () {
+            tries++;
+            let found = false;
+            try {
+                found = !!_readVNLine() || !!document.querySelector(VN_SURFACE_PROBE_SEL);
+            } catch (e) {
+                found = false;
+            }
+            if (found) {
+                clearInterval(timer);
+                if (typeof checkInterval !== 'undefined' && checkInterval) {
+                    clearInterval(checkInterval);
+                }
+                _startVNTextHook();
+                return;
+            }
+            if (tries > 7200) {
+                clearInterval(timer);
+                safeLog('VN probe timeout. This target is not a React VN (type 4).');
+            }
+        }, 250);
+    })();
 
     var checkCount = 0;
     var checkInterval = setInterval(function () {
